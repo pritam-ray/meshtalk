@@ -1,13 +1,5 @@
 package com.example.meshtalk.ui.screens
 
-import com.example.meshtalk.database.entity.GroupEntity
-import com.example.meshtalk.mesh.MeshStatus
-import com.example.meshtalk.theme.BubbleOutgoing
-import com.example.meshtalk.theme.MeshCyan
-import com.example.meshtalk.theme.MeshGreen
-import com.example.meshtalk.theme.MeshOnSurfaceDim
-import com.example.meshtalk.theme.MeshPurple
-import com.example.meshtalk.ui.components.MeshStatusIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
