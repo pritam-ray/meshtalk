@@ -21,7 +21,6 @@ class SettingsViewModel @Inject constructor(
     val displayName: StateFlow<String> = _displayName.asStateFlow()
 
     val deviceId: String = chatRepository.getDeviceId()
-
     val fingerprint: String = chatRepository.getFingerprint()
 
     val allPeers: StateFlow<List<PeerEntity>> = chatRepository.getAllPeers()
@@ -30,10 +29,11 @@ class SettingsViewModel @Inject constructor(
     val connectedPeers: StateFlow<List<PeerEntity>> = chatRepository.getConnectedPeers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun updateDisplayName(name: String) {
-        if (name.isNotBlank()) {
-            chatRepository.setDisplayName(name)
-            _displayName.value = name
-        }
+    fun updateDisplayName(name: String): Boolean {
+        val clean = name.trim().take(32)
+        if (clean.isEmpty() || clean == _displayName.value) return false
+        chatRepository.setDisplayName(clean)
+        _displayName.value = clean
+        return true
     }
 }

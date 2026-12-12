@@ -5,10 +5,11 @@ import com.example.meshtalk.mesh.DeviceIdentity
 import com.example.meshtalk.mesh.MeshConfig
 import com.example.meshtalk.mesh.protocol.MeshMessage
 import kotlinx.coroutines.delay
-import java.util.Collections
-import kotlin.random.Random
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 enum class RouteDecision {
     DELIVER_AND_RELAY,
@@ -16,43 +17,29 @@ enum class RouteDecision {
 }
 
 @Singleton
-class MessageRouter @Inject constructor(
+class MessageRouter internal constructor(
     private val messageDao: MessageDao,
-    private val deviceIdentity: DeviceIdentity
+    private val localDeviceId: () -> String
 ) {
-    // LRU cache of seen message IDs for fast deduplication
-    private val seenMessages: MutableSet<String> = Collections.synchronizedSet(
-        object : LinkedHashSet<String>() {
-            override fun add(element: String): Boolean {
-                val added = super.add(element)
-                if (size > MeshConfig.MESSAGE_CACHE_SIZE) {
-                    iterator().let { it.next(); it.remove() }
-                }
-                return added
-            }
+    @Inject
+    constructor(
+        messageDao: MessageDao,
+        deviceIdentity: DeviceIdentity
+    ) : this(messageDao, { deviceIdentity.deviceId })
+    private val seenLock = Mutex()
+    private val seenMessages = LinkedHashSet<String>()
+
+    suspend fun processIncoming(message: MeshMessage): RouteDecision = seenLock.withLock {
+        if (message.ttl !in 1..MeshConfig.MAX_TTL) return@withLock RouteDecision.DROP
+        if (message.sourceDeviceId == localDeviceId()) return@withLock RouteDecision.DROP
+        if (message.messageId in seenMessages) return@withLock RouteDecision.DROP
+        if (messageDao.messageExists(message.messageId)) {
+            addSeenLocked(message.messageId)
+            return@withLock RouteDecision.DROP
         }
-    )
 
-    /**
-     * Process an incoming mesh message with congestion control. Returns:
-     * - DELIVER_AND_RELAY if valid and to be forwarded
-     * - DROP if duplicate or expired
-     */
-    suspend fun processIncoming(message: MeshMessage): RouteDecision {
-        // 1. Deduplication: Have we seen this message before?
-        if (message.messageId in seenMessages) return RouteDecision.DROP
-        if (messageDao.messageExists(message.messageId)) return RouteDecision.DROP
-
-        // 2. TTL check: Has this message expired?
-        if (message.ttl <= 0) return RouteDecision.DROP
-
-        // 3. Loop prevention: Did we originate this message?
-        if (message.sourceDeviceId == deviceIdentity.deviceId) return RouteDecision.DROP
-
-        // 4. Mark as seen
-        seenMessages.add(message.messageId)
-
-        return RouteDecision.DELIVER_AND_RELAY
+        addSeenLocked(message.messageId)
+        RouteDecision.DELIVER_AND_RELAY
     }
 
     suspend fun applyRelayJitter() {
@@ -60,9 +47,6 @@ class MessageRouter @Inject constructor(
         delay(jitterMs)
     }
 
-    /**
-     * Prepare a message for relaying: decrement TTL, update hop info
-     */
     fun prepareForRelay(message: MeshMessage): MeshMessage? {
         val newTtl = message.ttl - 1
         if (newTtl <= 0) return null
@@ -70,14 +54,18 @@ class MessageRouter @Inject constructor(
         return message.copy(
             hopCount = message.hopCount + 1,
             ttl = newTtl,
-            previousHopId = deviceIdentity.deviceId
+            previousHopId = localDeviceId()
         )
     }
 
-    /**
-     * Mark a message as seen (for outgoing messages created locally)
-     */
-    fun markAsSeen(messageId: String) {
+    suspend fun markAsSeen(messageId: String) = seenLock.withLock {
+        addSeenLocked(messageId)
+    }
+
+    private fun addSeenLocked(messageId: String) {
         seenMessages.add(messageId)
+        if (seenMessages.size > MeshConfig.MESSAGE_CACHE_SIZE) {
+            seenMessages.iterator().let { it.next(); it.remove() }
+        }
     }
 }

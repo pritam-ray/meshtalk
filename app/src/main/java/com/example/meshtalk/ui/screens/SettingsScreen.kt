@@ -22,7 +22,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SignalCellular4Bar
-import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +63,7 @@ import com.example.meshtalk.ui.viewmodels.SettingsViewModel
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    onDisplayNameChanged: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -156,7 +156,9 @@ fun SettingsScreen(
                             Button(
                                 onClick = {
                                     if (editingName) {
-                                        viewModel.updateDisplayName(nameInput.trim())
+                                        if (viewModel.updateDisplayName(nameInput)) {
+                                            onDisplayNameChanged()
+                                        }
                                         editingName = false
                                     } else {
                                         nameInput = displayName
@@ -275,7 +277,7 @@ fun SettingsScreen(
                     SectionHeader("Connected Peers")
                 }
 
-                items(connectedPeers) { peer ->
+                items(connectedPeers, key = { it.deviceId }) { peer ->
                     SettingsCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

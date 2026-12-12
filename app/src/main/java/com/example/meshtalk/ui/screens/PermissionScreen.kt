@@ -1,10 +1,28 @@
 package com.example.meshtalk.ui.screens
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.meshtalk.mesh.MeshService
+import com.example.meshtalk.theme.MeshCyan
+import com.example.meshtalk.theme.MeshError
+import com.example.meshtalk.theme.MeshGreen
+import com.example.meshtalk.theme.MeshOnSurfaceDim
+import com.example.meshtalk.theme.MeshPurple
+import com.example.meshtalk.theme.MeshPurpleDark
+import com.example.meshtalk.theme.MeshSurfaceVariant
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -61,14 +79,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import com.example.meshtalk.theme.MeshCyan
-import com.example.meshtalk.theme.MeshGreen
-import com.example.meshtalk.theme.MeshOnSurfaceDim
-import com.example.meshtalk.theme.MeshPurple
-import com.example.meshtalk.theme.MeshPurpleDark
-import com.example.meshtalk.theme.MeshSurfaceElevated
-import com.example.meshtalk.theme.MeshSurfaceVariant
 
 @Composable
 fun PermissionScreen(
@@ -76,37 +86,53 @@ fun PermissionScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var allGranted by remember { mutableStateOf(false) }
+    var deniedPermanently by remember { mutableStateOf(false) }
+    var deniedOnce by remember { mutableStateOf(false) }
 
-    val permissions = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.POST_NOTIFICATIONS)
-            add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    val permissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            add(Manifest.permission.BLUETOOTH_SCAN)
-            add(Manifest.permission.BLUETOOTH_CONNECT)
-            add(Manifest.permission.BLUETOOTH_ADVERTISE)
-        }
-        add(Manifest.permission.ACCESS_FINE_LOCATION)
-        add(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
-    val alreadyGranted = permissions.all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(Unit) {
+        if (MeshService.hasPermissions(context)) {
+            onAllGranted()
+        }
     }
 
-    if (alreadyGranted) {
-        onAllGranted()
-        return
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (MeshService.hasPermissions(context)) {
+            onAllGranted()
+        }
     }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        allGranted = results.values.all { it }
-        if (allGranted) {
+    ) {
+        if (MeshService.hasPermissions(context)) {
             onAllGranted()
+        } else {
+            deniedOnce = true
+            val activity = context as? Activity
+            val missingRequired = permissions.filter { perm ->
+                perm != Manifest.permission.POST_NOTIFICATIONS &&
+                    perm != Manifest.permission.ACCESS_COARSE_LOCATION &&
+                    ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+            }
+            deniedPermanently = activity != null && missingRequired.any { perm ->
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            }
         }
     }
 
@@ -127,11 +153,25 @@ fun PermissionScreen(
                 tonalElevation = 8.dp,
                 shadowElevation = 8.dp
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    if (deniedOnce) {
+                        Text(
+                            text = if (deniedPermanently) {
+                                "Permissions were denied. Enable Bluetooth and Location in App Settings."
+                            } else {
+                                "Bluetooth and Location permissions are required for offline mesh."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MeshError,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                     Button(
                         onClick = { launcher.launch(permissions.toTypedArray()) },
                         modifier = Modifier
@@ -148,6 +188,19 @@ fun PermissionScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                    if (deniedPermanently) {
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                                context.startActivity(intent)
+                            }
+                        ) {
+                            Text("Open App Settings", color = MeshCyan)
                         }
                     }
                 }

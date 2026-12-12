@@ -11,7 +11,7 @@ import com.example.meshtalk.database.entity.PeerEntity
 import com.example.meshtalk.mesh.DeviceIdentity
 import com.example.meshtalk.mesh.MeshConfig
 import kotlinx.coroutines.flow.Flow
-import java.util.UUID
+import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,6 +23,11 @@ class ChatRepository @Inject constructor(
     private val deviceIdentity: DeviceIdentity,
     private val cryptoManager: CryptoManager
 ) {
+    private val joinCodeRandom = SecureRandom()
+
+    @Volatile
+    var activeGroupId: String? = null
+
     fun getMessagesForGroup(groupId: String): Flow<List<MessageEntity>> =
         messageDao.getMessagesForGroup(groupId)
 
@@ -32,72 +37,57 @@ class ChatRepository @Inject constructor(
     fun getGroup(groupId: String): Flow<GroupEntity?> =
         groupDao.getGroup(groupId)
 
-    suspend fun getGroupOnce(groupId: String): GroupEntity? =
-        groupDao.getGroupOnce(groupId)
-
     suspend fun createGroup(
         name: String,
         description: String,
         type: String,
         secretKey: String? = null
     ): GroupEntity {
-        val joinCode = generateJoinCode()
+        val joinCode = generateUniqueJoinCode()
+        val now = System.currentTimeMillis()
         val group = GroupEntity(
-            groupId = joinCode,  // Use joinCode as groupId for consistent mesh routing
-            groupName = name,
-            description = description,
+            groupId = joinCode,
+            groupName = name.trim(),
+            description = description.trim(),
             createdBy = deviceIdentity.deviceId,
-            createdAt = System.currentTimeMillis(),
+            createdAt = now,
             groupType = type,
             isActive = true,
-            lastMessageAt = System.currentTimeMillis(),
+            lastMessageAt = now,
             unreadCount = 0,
             joinCode = joinCode,
-            secretKey = secretKey?.ifBlank { null }
+            secretKey = secretKey?.trim()?.ifBlank { null }
         )
         groupDao.upsertGroup(group)
         return group
     }
 
-    suspend fun joinGroupByCode(joinCode: String, secretKey: String? = null): GroupEntity? {
-        return groupDao.getGroupByJoinCode(joinCode)?.let { group ->
-            val updated = group.copy(
-                isActive = true,
-                secretKey = secretKey?.ifBlank { group.secretKey }
-            )
-            groupDao.upsertGroup(updated)
-            updated
-        }
-    }
-
-    suspend fun joinGroupDirect(
-        groupId: String,
-        groupName: String,
-        joinCode: String,
-        secretKey: String? = null
-    ): GroupEntity {
-        val existing = groupDao.getGroupOnce(groupId)
+    suspend fun joinGroup(joinCode: String, secretKey: String? = null): GroupEntity {
+        val code = joinCode.trim().uppercase()
+        val cleanKey = secretKey?.trim()?.ifBlank { null }
+        val existing = groupDao.getGroupByJoinCode(code) ?: groupDao.getGroupOnce(code)
         if (existing != null) {
             val updated = existing.copy(
                 isActive = true,
-                secretKey = secretKey?.ifBlank { existing.secretKey }
+                secretKey = cleanKey ?: existing.secretKey
             )
             groupDao.upsertGroup(updated)
             return updated
         }
 
+        val now = System.currentTimeMillis()
         val group = GroupEntity(
-            groupId = groupId,
-            groupName = groupName,
+            groupId = code,
+            groupName = "Group $code",
             description = "",
             createdBy = "",
-            createdAt = System.currentTimeMillis(),
+            createdAt = now,
             groupType = "CHAT",
             isActive = true,
-            lastMessageAt = System.currentTimeMillis(),
+            lastMessageAt = now,
             unreadCount = 0,
-            joinCode = joinCode,
-            secretKey = secretKey?.ifBlank { null }
+            joinCode = code,
+            secretKey = cleanKey
         )
         groupDao.upsertGroup(group)
         return group
@@ -105,23 +95,14 @@ class ChatRepository @Inject constructor(
 
     suspend fun updateGroupSecretKey(groupId: String, secretKey: String) {
         val existing = groupDao.getGroupOnce(groupId) ?: return
-        groupDao.upsertGroup(existing.copy(secretKey = secretKey.ifBlank { null }))
-    }
-
-    fun encryptPayload(content: String, secretKey: String?): String {
-        if (secretKey.isNullOrBlank()) return content
-        val key = cryptoManager.deriveKey(secretKey)
-        return "ENC:" + cryptoManager.encryptWithKey(content, key)
+        groupDao.upsertGroup(existing.copy(secretKey = secretKey.trim().ifBlank { null }))
     }
 
     fun decryptPayload(rawPayload: String, secretKey: String?): String {
         if (!rawPayload.startsWith("ENC:")) return rawPayload
+        if (secretKey.isNullOrBlank()) return "🔒 Encrypted Message (Secret key required)"
+
         val encryptedPart = rawPayload.removePrefix("ENC:")
-
-        if (secretKey.isNullOrBlank()) {
-            return "🔒 Encrypted Message (Secret key required)"
-        }
-
         val key = cryptoManager.deriveKey(secretKey)
         return when (val result = cryptoManager.decryptWithKey(encryptedPart, key)) {
             is DecryptionResult.Success -> result.plaintext
@@ -133,11 +114,9 @@ class ChatRepository @Inject constructor(
         groupDao.clearUnreadCount(groupId)
     }
 
-    fun getConnectedPeers(): Flow<List<PeerEntity>> =
-        peerDao.getConnectedPeers()
+    fun getConnectedPeers(): Flow<List<PeerEntity>> = peerDao.getConnectedPeers()
 
-    fun getAllPeers(): Flow<List<PeerEntity>> =
-        peerDao.getAllPeers()
+    fun getAllPeers(): Flow<List<PeerEntity>> = peerDao.getAllPeers()
 
     fun getDeviceId(): String = deviceIdentity.deviceId
 
@@ -149,10 +128,18 @@ class ChatRepository @Inject constructor(
         deviceIdentity.displayName = name
     }
 
-    private fun generateJoinCode(): String {
+    private suspend fun generateUniqueJoinCode(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..MeshConfig.JOIN_CODE_LENGTH)
-            .map { chars.random() }
-            .joinToString("")
+        repeat(10) {
+            val code = buildString(MeshConfig.JOIN_CODE_LENGTH) {
+                repeat(MeshConfig.JOIN_CODE_LENGTH) {
+                    append(chars[joinCodeRandom.nextInt(chars.length)])
+                }
+            }
+            if (groupDao.getGroupOnce(code) == null) return code
+        }
+        return buildString(MeshConfig.JOIN_CODE_LENGTH) {
+            repeat(MeshConfig.JOIN_CODE_LENGTH) { append(chars[joinCodeRandom.nextInt(chars.length)]) }
+        }
     }
 }

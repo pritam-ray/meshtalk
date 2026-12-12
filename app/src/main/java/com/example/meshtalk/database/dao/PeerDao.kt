@@ -22,7 +22,4 @@ interface PeerDao {
 
     @Query("UPDATE peers SET isConnected = 0")
     suspend fun disconnectAll()
-
-    @Query("SELECT * FROM peers WHERE endpointId = :endpointId")
-    suspend fun getPeerByEndpoint(endpointId: String): PeerEntity?
 }

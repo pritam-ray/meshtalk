@@ -109,9 +109,8 @@ Install the generated debug APK from `app/build/outputs/apk/debug/` onto your te
 
 ## Current Prototype Status & Known Limitations
 
-MeshTalk is currently an early prototype with several known gaps to address before production use:
+MeshTalk is an active prototype; the remaining open architectural decisions cover identity trust and transport tradeoffs:
 
-- **Foreground Service Timing (Android 14+):** `MainActivity` starts `MeshService` (`connectedDevice`) before runtime Bluetooth permissions are granted on `PermissionScreen`, which can raise a `SecurityException` on API 34+.
 - **Identity & Key Management:** Incoming signatures verify against the self-reported `senderPublicKey` inside each message without key pinning per `deviceId`, private keys and group passphrases are stored in unencrypted `SharedPreferences` / Room with `allowBackup="true"`, PBKDF2 uses a static salt, and 4-hex-char fingerprints have a 16-bit collision space.
-- **Performance & Routing Edge Cases:** `ChatViewModel` currently runs PBKDF2 decryption across message lists on the main thread; `MeshService` uses ephemeral Nearby `endpointId` values for `PeerEntity` rows, does not enforce Nearby's 32 KB payload limit before sending, and does not yet transition outgoing messages from `PENDING`/`SENT` to `DELIVERED`.
-- **Incomplete Features & Tests:** The `GroupInfo` screen is unimplemented (`TODO`), `MainScreenViewModelTest.kt` and `MainScreenTest.kt` are leftover template placeholders that do not compile against the current packages, and `themes.xml` uses a light window theme before Compose renders dark mode.
+- **Mesh & Group Semantics:** `MeshService` uses ephemeral Nearby `endpointId` values for `PeerEntity` rows, `BROADCAST` channels allow any member with the `groupId` to post and auto-activate on receipt, group metadata (`groupName`/`description`) does not sync to joiners, and delivery status (`DELIVERED`) reflects transfer to at least one direct neighbor rather than end-to-end recipient ACKs.
+- **Verification Environment:** Compilation and unit tests require an installed Android SDK 36 (`platforms;android-36`, `build-tools;36.0.0`).

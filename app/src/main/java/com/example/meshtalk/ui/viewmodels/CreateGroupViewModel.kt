@@ -3,6 +3,7 @@ package com.example.meshtalk.ui.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.meshtalk.database.entity.GroupEntity
+import com.example.meshtalk.mesh.MeshConfig
 import com.example.meshtalk.repository.ChatRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,25 +42,15 @@ class CreateGroupViewModel @Inject constructor(
     }
 
     fun joinGroup(joinCode: String, secretKey: String? = null) {
-        if (joinCode.length < 6) {
-            _error.value = "Join code must be 6 characters"
+        val cleanCode = joinCode.trim().uppercase()
+        if (cleanCode.length != MeshConfig.JOIN_CODE_LENGTH) {
+            _error.value = "Join code must be ${MeshConfig.JOIN_CODE_LENGTH} characters"
             return
         }
         viewModelScope.launch {
             try {
-                val code = joinCode.uppercase()
-                val group = chatRepository.joinGroupByCode(code, secretKey)
-                if (group != null) {
-                    _navigationEvent.emit(group)
-                } else {
-                    val newGroup = chatRepository.joinGroupDirect(
-                        groupId = code,
-                        groupName = "Group $code",
-                        joinCode = code,
-                        secretKey = secretKey
-                    )
-                    _navigationEvent.emit(newGroup)
-                }
+                val group = chatRepository.joinGroup(cleanCode, secretKey)
+                _navigationEvent.emit(group)
             } catch (e: Exception) {
                 _error.value = "Failed to join group: ${e.message}"
             }
@@ -67,10 +58,6 @@ class CreateGroupViewModel @Inject constructor(
     }
 
     fun clearError() {
-        _error.value = null
-    }
-
-    fun resetState() {
         _error.value = null
     }
 }

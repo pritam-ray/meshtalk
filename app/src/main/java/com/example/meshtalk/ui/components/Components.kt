@@ -308,7 +308,11 @@ fun MeshStatusIndicator(
                 .background(dotColor)
         )
         Text(
-            text = if (peerCount > 0) "$peerCount peer${if (peerCount > 1) "s" else ""}" else "Scanning...",
+            text = when {
+                peerCount > 0 -> "$peerCount peer${if (peerCount > 1) "s" else ""}"
+                isActive -> "Scanning..."
+                else -> "Offline"
+            },
             style = MaterialTheme.typography.labelMedium,
             color = dotColor,
             modifier = Modifier.padding(start = 6.dp)

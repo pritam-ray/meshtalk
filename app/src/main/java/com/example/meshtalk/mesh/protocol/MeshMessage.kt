@@ -1,8 +1,9 @@
 package com.example.meshtalk.mesh.protocol
 
+import com.example.meshtalk.mesh.MeshConfig
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class MeshMessage(
@@ -21,31 +22,39 @@ data class MeshMessage(
     val protocolVersion: Int = 1
 ) {
     /**
-     * Compute data byte array to sign/verify for anti-impersonation:
-     * SHA256withECDSA(messageId + sourceDeviceId + targetGroupId + payload + timestamp)
+     * Length-prefixed canonical signable representation covering all immutable origin fields.
      */
     fun getSignableData(): ByteArray {
-        val raw = "$messageId:$sourceDeviceId:$targetGroupId:$payload:$timestamp"
-        return raw.toByteArray(Charsets.UTF_8)
+        val fields = listOf(
+            protocolVersion.toString(),
+            messageId,
+            sourceDeviceId,
+            sourceDisplayName,
+            targetGroupId,
+            messageType,
+            payload,
+            timestamp.toString()
+        )
+        return fields.joinToString("|") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8)
     }
 
-    fun toBytes(): ByteArray = Json.encodeToString(this).toByteArray(Charsets.UTF_8)
+    fun toBytes(): ByteArray = json.encodeToString(this).toByteArray(Charsets.UTF_8)
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
-        private const val MAX_RAW_PAYLOAD_BYTES = 64 * 1024
 
         fun fromBytesOrNull(bytes: ByteArray): MeshMessage? {
             return try {
-                if (bytes.isEmpty() || bytes.size > MAX_RAW_PAYLOAD_BYTES) return null
-                val stringData = String(bytes, Charsets.UTF_8)
-                val msg = json.decodeFromString<MeshMessage>(stringData)
-                if (msg.messageId.isBlank() || msg.sourceDeviceId.isBlank() || msg.targetGroupId.isBlank()) {
-                    null
-                } else {
-                    msg
-                }
-            } catch (e: Exception) {
+                if (bytes.isEmpty() || bytes.size > MeshConfig.MAX_PAYLOAD_SIZE_BYTES) return null
+                val msg = json.decodeFromString<MeshMessage>(String(bytes, Charsets.UTF_8))
+                val isValid = msg.messageId.isNotBlank() &&
+                    msg.sourceDeviceId.isNotBlank() &&
+                    msg.targetGroupId.isNotBlank() &&
+                    msg.ttl in 1..MeshConfig.MAX_TTL &&
+                    msg.hopCount >= 0 &&
+                    msg.timestamp > 0L
+                if (isValid) msg else null
+            } catch (_: Exception) {
                 null
             }
         }

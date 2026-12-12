@@ -1,6 +1,8 @@
 package com.example.meshtalk.database.dao
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import com.example.meshtalk.database.entity.GroupEntity
@@ -23,9 +25,12 @@ interface GroupDao {
     @Upsert
     suspend fun upsertGroup(group: GroupEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupIfAbsent(group: GroupEntity)
+
     @Query("UPDATE groups SET unreadCount = 0 WHERE groupId = :groupId")
     suspend fun clearUnreadCount(groupId: String)
 
-    @Query("UPDATE groups SET lastMessageAt = :timestamp, unreadCount = unreadCount + 1 WHERE groupId = :groupId")
-    suspend fun updateLastMessage(groupId: String, timestamp: Long)
+    @Query("UPDATE groups SET lastMessageAt = :timestamp, unreadCount = unreadCount + :unreadDelta WHERE groupId = :groupId")
+    suspend fun updateLastMessage(groupId: String, timestamp: Long, unreadDelta: Int)
 }

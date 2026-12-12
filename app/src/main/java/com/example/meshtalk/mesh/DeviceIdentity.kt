@@ -1,14 +1,12 @@
 package com.example.meshtalk.mesh
 
 import android.content.Context
-import android.util.Base64
 import com.example.meshtalk.crypto.CryptoManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.KeyFactory
 import java.security.PrivateKey
-import java.security.PublicKey
 import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,46 +18,47 @@ class DeviceIdentity @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("mesh_identity", Context.MODE_PRIVATE)
 
-    val deviceId: String
-        get() = prefs.getString("device_id", null) ?: generateDeviceId()
+    val deviceId: String by lazy {
+        prefs.getString("device_id", null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() }
+    }
 
     var displayName: String
         get() = prefs.getString("display_name", null) ?: "User-${deviceId.take(4)}"
-        set(value) = prefs.edit().putString("display_name", value).apply()
-
-    val publicKeyBase64: String
-        get() {
-            ensureKeyPairGenerated()
-            return prefs.getString("public_key", "")!!
+        set(value) {
+            val clean = value.trim().take(32)
+            if (clean.isNotEmpty()) prefs.edit().putString("display_name", clean).apply()
         }
 
-    val privateKey: PrivateKey
-        get() {
-            ensureKeyPairGenerated()
-            val privStr = prefs.getString("private_key", "")!!
-            val privBytes = Base64.decode(privStr, Base64.NO_WRAP)
-            val keyFactory = KeyFactory.getInstance("EC")
-            return keyFactory.generatePrivate(PKCS8EncodedKeySpec(privBytes))
+    private val keyPairData: Pair<String, PrivateKey> by lazy {
+        val savedPub = prefs.getString("public_key", null)
+        val savedPriv = prefs.getString("private_key", null)
+        if (!savedPub.isNullOrBlank() && !savedPriv.isNullOrBlank()) {
+            try {
+                val privBytes = Base64.getDecoder().decode(savedPriv)
+                val privateKey = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(privBytes))
+                return@lazy savedPub to privateKey
+            } catch (_: Exception) {
+                // Regenerate if stored key material is corrupt
+            }
         }
-
-    val fingerprint: String
-        get() = cryptoManager.getPublicKeyFingerprint(publicKeyBase64)
-
-    private fun generateDeviceId(): String {
-        val id = UUID.randomUUID().toString()
-        prefs.edit().putString("device_id", id).apply()
-        return id
+        val keyPair = cryptoManager.generateIdentityKeyPair()
+        val pubStr = cryptoManager.publicKeyToString(keyPair.public)
+        val privStr = Base64.getEncoder().encodeToString(keyPair.private.encoded)
+        prefs.edit()
+            .putString("public_key", pubStr)
+            .putString("private_key", privStr)
+            .apply()
+        pubStr to keyPair.private
     }
 
-    private fun ensureKeyPairGenerated() {
-        if (!prefs.contains("public_key") || !prefs.contains("private_key")) {
-            val keyPair = cryptoManager.generateIdentityKeyPair()
-            val pubStr = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
-            val privStr = Base64.encodeToString(keyPair.private.encoded, Base64.NO_WRAP)
-            prefs.edit()
-                .putString("public_key", pubStr)
-                .putString("private_key", privStr)
-                .apply()
-        }
+    val publicKeyBase64: String
+        get() = keyPairData.first
+
+    val privateKey: PrivateKey
+        get() = keyPairData.second
+
+    val fingerprint: String by lazy {
+        cryptoManager.getPublicKeyFingerprint(publicKeyBase64)
     }
 }

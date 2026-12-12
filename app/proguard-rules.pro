@@ -2,12 +2,6 @@
 
 # Keep kotlinx.serialization models
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
--keepclassmembers class ** {
-    @kotlinx.serialization.Serializable *;
-}
--keepclassmembers class * {
-    *** Companion;
-}
 -keep class com.example.meshtalk.mesh.protocol.** { *; }
 
 # Keep Room DB entities & DAOs

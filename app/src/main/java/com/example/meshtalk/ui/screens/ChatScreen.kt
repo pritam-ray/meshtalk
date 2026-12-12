@@ -1,9 +1,6 @@
 package com.example.meshtalk.ui.screens
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +45,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,11 +81,25 @@ fun ChatScreen(
     groupId: String,
     meshService: MeshService?,
     onBack: () -> Unit,
-    onInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     LaunchedEffect(groupId) {
         viewModel.loadGroup(groupId)
+    }
+
+    DisposableEffect(groupId) {
+        viewModel.setChatVisible(true, groupId)
+        onDispose {
+            viewModel.setChatVisible(false, groupId)
+        }
+    }
+
+    LaunchedEffect(meshService) {
+        meshService?.sendError?.collect { err ->
+            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+        }
     }
 
     val messages by viewModel.messages.collectAsState()
@@ -98,7 +110,6 @@ fun ChatScreen(
     var secretKeyInput by remember { mutableStateOf("") }
 
     val clipboardManager = LocalClipboardManager.current
-    val context = LocalContext.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
@@ -279,16 +290,14 @@ fun ChatScreen(
             ) {
                 Column {
                     if (isAnnouncement) {
-                        AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically()) {
-                            Text(
-                                text = "📢 Announcement mode — message will be highlighted for all members",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MeshCyan,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                            )
-                        }
+                        Text(
+                            text = "📢 Announcement mode — message will be highlighted for all members",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MeshCyan,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
                     }
 
                     Row(
@@ -339,9 +348,13 @@ fun ChatScreen(
                         IconButton(
                             onClick = {
                                 if (messageText.isNotBlank()) {
-                                    val type = if (isAnnouncement) "ANNOUNCEMENT" else "TEXT"
-                                    meshService?.sendMessage(groupId, messageText.trim(), type)
-                                    messageText = ""
+                                    if (meshService == null) {
+                                        Toast.makeText(context, "Connecting to mesh service, please try again", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val type = if (isAnnouncement) "ANNOUNCEMENT" else "TEXT"
+                                        meshService.sendMessage(groupId, messageText.trim(), type)
+                                        messageText = ""
+                                    }
                                 }
                             },
                             modifier = Modifier

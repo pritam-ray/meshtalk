@@ -1,8 +1,13 @@
 package com.example.meshtalk.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import com.example.meshtalk.database.entity.GroupEntity
+import com.example.meshtalk.mesh.MeshStatus
+import com.example.meshtalk.theme.BubbleOutgoing
+import com.example.meshtalk.theme.MeshCyan
+import com.example.meshtalk.theme.MeshGreen
+import com.example.meshtalk.theme.MeshOnSurfaceDim
+import com.example.meshtalk.theme.MeshPurple
+import com.example.meshtalk.ui.components.MeshStatusIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,12 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.meshtalk.database.entity.GroupEntity
+import com.example.meshtalk.mesh.MeshStatus
 import com.example.meshtalk.theme.BubbleOutgoing
 import com.example.meshtalk.theme.MeshCyan
 import com.example.meshtalk.theme.MeshGreen
 import com.example.meshtalk.theme.MeshOnSurfaceDim
 import com.example.meshtalk.theme.MeshPurple
-import com.example.meshtalk.theme.MeshPurpleDark
 import com.example.meshtalk.theme.MeshSurfaceVariant
 import com.example.meshtalk.ui.components.MeshStatusIndicator
 import com.example.meshtalk.ui.viewmodels.HomeViewModel
@@ -69,6 +74,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
+    meshStatus: MeshStatus,
     onGroupClick: (String) -> Unit,
     onCreateGroup: () -> Unit,
     onSettings: () -> Unit,
@@ -90,7 +96,7 @@ fun HomeScreen(
                             color = MeshPurple
                         )
                         MeshStatusIndicator(
-                            isActive = true,
+                            isActive = meshStatus != MeshStatus.DISCONNECTED,
                             peerCount = connectedPeers.size
                         )
                     }
@@ -136,15 +142,10 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(groups, key = { it.groupId }) { group ->
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn() + slideInVertically()
-                    ) {
-                        GroupCard(
-                            group = group,
-                            onClick = { onGroupClick(group.groupId) }
-                        )
-                    }
+                    GroupCard(
+                        group = group,
+                        onClick = { onGroupClick(group.groupId) }
+                    )
                 }
             }
         }

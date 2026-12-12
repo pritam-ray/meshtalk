@@ -31,10 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults.SecondaryIndicator
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -46,7 +42,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,7 +96,7 @@ fun CreateGroupScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        viewModel.resetState()
+                        viewModel.clearError()
                         onBack()
                     }) {
                         Icon(
@@ -347,7 +342,9 @@ private fun JoinGroupTab(viewModel: CreateGroupViewModel) {
 
         OutlinedTextField(
             value = joinCode,
-            onValueChange = { if (it.length <= 6) joinCode = it.uppercase() },
+            onValueChange = { input ->
+                joinCode = input.filter { !it.isWhitespace() }.take(6).uppercase()
+            },
             label = { Text("Join Code") },
             placeholder = { Text("ABC123", color = MeshOnSurfaceDim) },
             modifier = Modifier.fillMaxWidth(),

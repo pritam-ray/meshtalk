@@ -95,14 +95,10 @@ dependencies {
   implementation(libs.room.runtime)
   implementation(libs.room.ktx)
   ksp(libs.room.compiler)
-  androidTestImplementation(libs.room.testing)
 
   // Nearby Connections (Mesh networking)
   implementation(libs.play.services.nearby)
 
   // Serialization
   implementation(libs.kotlinx.serialization.json)
-
-  // Security / Encryption
-  implementation(libs.security.crypto)
 }
